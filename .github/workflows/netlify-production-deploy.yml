@@ -1,0 +1,66 @@
+name: Netlify production deploy
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: whappnus-netlify-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # PRs are validated by the existing build workflow; never publish from a PR.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+      NETLIFY_SITE_ID: 2ecc4dfd-f757-49c4-bf7a-9f1e97329f1a
+
+    steps:
+      - name: Check deployment credential availability
+        id: credentials
+        shell: bash
+        run: |
+          if [ -n "$NETLIFY_AUTH_TOKEN" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        if: steps.credentials.outputs.available == 'true'
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        if: steps.credentials.outputs.available == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Bun
+        if: steps.credentials.outputs.available == 'true'
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        if: steps.credentials.outputs.available == 'true'
+        run: npm install --no-audit --no-fund
+
+      - name: Build using Netlify production context
+        if: steps.credentials.outputs.available == 'true'
+        run: npx --yes netlify-cli@23.11.0 build --context production
+
+      - name: Publish production deploy
+        if: steps.credentials.outputs.available == 'true'
+        run: npx --yes netlify-cli@23.11.0 deploy --prod --dir=dist/client --site="$NETLIFY_SITE_ID" --message="WHAPPNUS production $GITHUB_SHA"
+
+      - name: Report missing deployment credential
+        if: steps.credentials.outputs.available != 'true'
+        run: echo "::warning::Production deploy skipped. Add the NETLIFY_AUTH_TOKEN repository secret to enable the Netlify production deployment workflow."
