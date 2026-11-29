@@ -377,3 +377,10 @@ test("AI handoff never changes human-controlled conversation state",async()=>{
  assert.doesNotMatch(pipeline,/isHumanHandoff/);
  assert.match(pipeline,/newer_inbound_message_exists/);
 });
+
+test("AI generation worker treats lost leases as failed state transitions",async()=>{
+ const worker=await read("../src/routes/api/public/ai.generation-complete.ts");
+ assert.match(worker,/finish\.error \|\| finish\.data !== true/);
+ assert.match(worker,/generation_finish_failed/);
+ assert.match(worker,/delivery_finish_failed/);
+});
