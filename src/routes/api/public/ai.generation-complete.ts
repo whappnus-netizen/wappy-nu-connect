@@ -80,7 +80,10 @@ export const Route = createFileRoute("/api/public/ai/generation-complete")({
               _result: null,
               _error_code: "AI_GENERATION_JOB_TENANT_CONTEXT_MISMATCH",
             });
-            if (finish.error) console.error("[ai-worker] tenant-mismatch job could not be finalized:", finish.error.message);
+            if (finish.error || finish.data !== true) {
+              console.error("[ai-worker] tenant-mismatch job could not be finalized:", finish.error?.message ?? "job lease was not owned");
+              return Response.json({ ok: false, error: "generation_finish_failed" }, { status: 500 });
+            }
             generated = "failed";
           } else {
             try {
@@ -99,7 +102,7 @@ export const Route = createFileRoute("/api/public/ai/generation-complete")({
                 _result: result,
                 _error_code: null,
               });
-              if (finish.error) throw new Error("generation_finish_failed: " + finish.error.message);
+              if (finish.error || finish.data !== true) throw new Error("generation_finish_failed: " + (finish.error?.message ?? "job lease was not owned"));
               generated = "succeeded";
             } catch (error) {
               const message = error instanceof Error ? error.message : "AI_GENERATION_FAILED";
@@ -110,7 +113,7 @@ export const Route = createFileRoute("/api/public/ai/generation-complete")({
                 _result: null,
                 _error_code: message.slice(0, 120),
               });
-              if (finish.error) console.error("[ai-worker] generation finish failed:", finish.error.message);
+              if (finish.error || finish.data !== true) console.error("[ai-worker] generation finish failed:", finish.error?.message ?? "job lease was not owned");
               generated = retryable(error) ? "retry_queued" : "failed";
               console.error("[ai-worker] generation job failed:", { jobId: job.id, error: message.slice(0, 180) });
             }
@@ -138,7 +141,7 @@ export const Route = createFileRoute("/api/public/ai/generation-complete")({
               _status: status,
               _error_code: outcome.reason ?? null,
             });
-            if (finish.error) throw new Error("delivery_finish_failed: " + finish.error.message);
+            if (finish.error || finish.data !== true) throw new Error("delivery_finish_failed: " + (finish.error?.message ?? "delivery lease was not owned"));
             delivered = status;
           } catch (error) {
             const message = error instanceof Error ? error.message : "AI_DELIVERY_FAILED";
@@ -148,7 +151,7 @@ export const Route = createFileRoute("/api/public/ai/generation-complete")({
               _status: "queued",
               _error_code: message.slice(0, 180),
             });
-            if (finish.error) console.error("[ai-worker] delivery retry scheduling failed:", finish.error.message);
+            if (finish.error || finish.data !== true) console.error("[ai-worker] delivery retry scheduling failed:", finish.error?.message ?? "delivery lease was not owned");
             delivered = "retry_queued";
           }
         }

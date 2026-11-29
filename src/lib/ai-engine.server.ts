@@ -704,23 +704,17 @@ export async function generateViaWhappNusAI(input: GenerateInput): Promise<Gener
 
   if (handoffRequired) {
     if (input.conversationId && !input.testMode) {
-      const admin = serviceClient();
-      const { data: conversation, error: handoffError } = await admin.from("conversations")
-        .update({ ai_enabled: false })
-        .eq("organization_id", input.organizationId)
-        .eq("id", input.conversationId)
-        .select("id")
-        .maybeSingle();
-      if (handoffError || !conversation?.id) throw new Error("HUMAN_HANDOFF_STATE_UPDATE_FAILED");
-      await admin.from("whatsapp_events").insert({
+      // Handoff is a recommendation/event only. Operational controls belong to
+      // an authorized human; the model must never disable AI or reassign a chat.
+      await serviceClient().from("whatsapp_events").insert({
         organization_id: input.organizationId,
         whatsapp_number_id: input.whatsappNumberId,
         event_type: "ai_skipped",
         detail: { reason: "human_handoff_requested", conversation_id: input.conversationId },
       });
-      safeAnswer = "Entendi. Este assunto precisa de acompanhamento humano. Pausei as respostas automáticas nesta conversa para que a equipa possa continuar o atendimento por aqui.";
+      safeAnswer = "Entendi. Este assunto precisa de acompanhamento humano. A equipa poderá continuar o atendimento por aqui.";
     } else {
-      safeAnswer = "Este pedido foi classificado para acompanhamento humano. No modo de teste, nenhuma transferência nem alteração da conversa foi efectuada.";
+      safeAnswer = "Este pedido requer acompanhamento humano. No modo de teste, nenhuma transferência nem alteração da conversa foi efectuada.";
     }
   }
 

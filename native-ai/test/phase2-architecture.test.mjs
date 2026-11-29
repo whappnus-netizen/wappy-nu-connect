@@ -150,7 +150,8 @@ test("backend retains tenant context, idempotent conversation billing and human-
  assert.match(adapter,/isPaymentProof: boolean/);
  assert.match(adapter,/reference: cleanText\(parsed/);
  assert.match(adapter,/beneficiaryName: cleanText\(parsed/);
- assert.match(adapter,/HUMAN_HANDOFF_STATE_UPDATE_FAILED/);
+ assert.match(adapter,/human_handoff_requested/);
+ assert.doesNotMatch(adapter,/\.update\(\{\s*ai_enabled:\s*false\s*\}\)/);
  assert.match(pipeline,/amount_aoa: analysis\.originalCurrency === "AOA" \? analysis\.amount : null/);
  assert.match(pipeline,/status: "pending_review"/);
  assert.match(pipeline,/originalAmount: analysis\.amount/);
@@ -363,4 +364,24 @@ test("backend signs the exact serialized Orchestrator request body with HMAC v2"
  assert.match(adapter,/X-Tenant-Body-SHA256/);
  assert.match(adapter,/POST[\s\S]*\/v1\/chat\/completions/);
  assert.match(adapter,/body: serializedBody/);
+});
+
+test("AI handoff never changes human-controlled conversation state",async()=>{
+ const adapter=await read("../src/lib/ai-engine.server.ts");
+ const pipeline=await read("../src/lib/whatsapp/pipeline.server.ts");
+ assert.match(adapter,/human_handoff_requested/);
+ assert.match(adapter,/intent:\s*selectedPath/);
+ assert.doesNotMatch(adapter,/\.update\(\{\s*ai_enabled:\s*false\s*\}\)/);
+ assert.match(adapter,/A equipa poderá continuar o atendimento por aqui/);
+ assert.match(pipeline,/async function checkAiReplyEligibility/);
+ assert.match(pipeline,/conversation\.status !== "open" \|\| !conversation\.ai_enabled/);
+ assert.doesNotMatch(pipeline,/isHumanHandoff/);
+ assert.match(pipeline,/newer_inbound_message_exists/);
+});
+
+test("AI generation worker treats lost leases as failed state transitions",async()=>{
+ const worker=await read("../src/routes/api/public/ai.generation-complete.ts");
+ assert.match(worker,/finish\.error \|\| finish\.data !== true/);
+ assert.match(worker,/generation_finish_failed/);
+ assert.match(worker,/delivery_finish_failed/);
 });
