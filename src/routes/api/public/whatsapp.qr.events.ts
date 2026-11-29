@@ -62,6 +62,16 @@ export const Route = createFileRoute("/api/public/whatsapp/qr/events")({
           const { qrProvider } = await import("@/lib/whatsapp/qr.server");
           const incoming = qrProvider.handleIncomingMessage(payload.message);
           if (!incoming) return Response.json({ ok: false, reason: "unsupported_message" });
+          const suppliedIdempotencyKey = request.headers.get("x-wappy-idempotency-key");
+          if (suppliedIdempotencyKey) {
+            const keyMaterial = organizationId + ":" + whatsappNumberId + ":" + incoming.waMessageId;
+            const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(keyMaterial));
+            const expectedIdempotencyKey = Array.from(new Uint8Array(digest))
+              .map((byte) => byte.toString(16).padStart(2, "0")).join("");
+            if (!timingSafeEqualText(suppliedIdempotencyKey, expectedIdempotencyKey)) {
+              return Response.json({ ok: false, reason: "idempotency_key_mismatch" }, { status: 400 });
+            }
+          }
           try {
             const outcome = await processIncomingMessage(whatsappNumberId, incoming);
             return Response.json(outcome);
