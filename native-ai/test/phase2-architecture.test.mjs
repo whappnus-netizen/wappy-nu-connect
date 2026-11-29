@@ -150,7 +150,8 @@ test("backend retains tenant context, idempotent conversation billing and human-
  assert.match(adapter,/isPaymentProof: boolean/);
  assert.match(adapter,/reference: cleanText\(parsed/);
  assert.match(adapter,/beneficiaryName: cleanText\(parsed/);
- assert.match(adapter,/HUMAN_HANDOFF_STATE_UPDATE_FAILED/);
+ assert.match(adapter,/human_handoff_requested/);
+ assert.doesNotMatch(adapter,/\.update\(\{\s*ai_enabled:\s*false\s*\}\)/);
  assert.match(pipeline,/amount_aoa: analysis\.originalCurrency === "AOA" \? analysis\.amount : null/);
  assert.match(pipeline,/status: "pending_review"/);
  assert.match(pipeline,/originalAmount: analysis\.amount/);
