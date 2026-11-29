@@ -245,6 +245,42 @@ async function loadNumber(whatsappNumberId: string): Promise<NumberRow> {
   return data as NumberRow;
 }
 
+/** Revalida o controlo humano imediatamente antes de enviar uma resposta automática. */
+async function checkAiReplyEligibility(input: {
+  organizationId: string;
+  whatsappNumberId: string;
+  conversationId: string;
+  waMessageId: string;
+}): Promise<{ allowed: boolean; reason?: string }> {
+  const admin = serviceClient();
+  const [numberResult, conversationResult, settingsResult, inboundResult] = await Promise.all([
+    admin.from("whatsapp_numbers").select("id,status,ai_enabled")
+      .eq("id", input.whatsappNumberId).eq("organization_id", input.organizationId).maybeSingle(),
+    admin.from("conversations").select("id,status,ai_enabled,last_inbound_at")
+      .eq("id", input.conversationId).eq("organization_id", input.organizationId).maybeSingle(),
+    admin.from("ai_settings").select("autoreply_enabled")
+      .eq("organization_id", input.organizationId).maybeSingle(),
+    admin.from("messages").select("id,created_at")
+      .eq("organization_id", input.organizationId).eq("conversation_id", input.conversationId)
+      .eq("wa_message_id", input.waMessageId).eq("direction", "inbound").maybeSingle(),
+  ]);
+  for (const result of [numberResult, conversationResult, settingsResult, inboundResult]) {
+    if (result.error) throw new Error("AI_REPLY_STATE_REVALIDATION_FAILED: " + result.error.message);
+  }
+  const number = numberResult.data;
+  const conversation = conversationResult.data;
+  const inbound = inboundResult.data;
+  if (!number || !conversation || !inbound) return { allowed: false, reason: "source_state_missing" };
+  if (number.status !== "connected" || !number.ai_enabled) return { allowed: false, reason: "whatsapp_ai_offline" };
+  if (conversation.status !== "open" || !conversation.ai_enabled) return { allowed: false, reason: "conversation_ai_offline" };
+  if (settingsResult.data?.autoreply_enabled === false) return { allowed: false, reason: "auto_reply_off" };
+  if (conversation.last_inbound_at && inbound.created_at &&
+      new Date(conversation.last_inbound_at).getTime() > new Date(inbound.created_at).getTime()) {
+    return { allowed: false, reason: "newer_inbound_message_exists" };
+  }
+  return { allowed: true };
+}
+
 export type IngestOutcome = {
   ok: boolean;
   duplicate: boolean;
@@ -939,6 +975,19 @@ export async function processIncomingMessage(
         detail: { stage: "customer_payment_lookup", error: paymentResult.error.message.slice(0, 200) },
       });
     } else if ((paymentResult.data ?? []).length > 0) {
+      const eligibility = await checkAiReplyEligibility({
+        organizationId: number.organization_id,
+        whatsappNumberId: number.id,
+        conversationId: res.conversation_id!,
+        waMessageId: incoming.waMessageId,
+      });
+      if (!eligibility.allowed) {
+        await logWhatsAppEvent(number.organization_id, "ai_skipped", {
+          whatsappNumberId: number.id, provider: incoming.provider,
+          detail: { reason: eligibility.reason ?? "delivery_state_changed" },
+        });
+        return { ...base, aiReplied: false, aiSkippedReason: eligibility.reason ?? "delivery_state_changed" };
+      }
       const latest = paymentResult.data![0] as { status: string; amount_aoa: number | null; description: string; item_name: string | null; reference: string | null; received_at: string; confirmed_at: string | null };
       const amountText = latest.amount_aoa == null ? "valor ainda não identificado" : new Intl.NumberFormat("pt-AO", { style: "currency", currency: "AOA", maximumFractionDigits: 2 }).format(Number(latest.amount_aoa));
       const refText = latest.reference ? " Referência: " + latest.reference + "." : "";
@@ -963,6 +1012,19 @@ export async function processIncomingMessage(
       });
       return { ...base, aiReplied: true };
     } else {
+      const eligibility = await checkAiReplyEligibility({
+        organizationId: number.organization_id,
+        whatsappNumberId: number.id,
+        conversationId: res.conversation_id!,
+        waMessageId: incoming.waMessageId,
+      });
+      if (!eligibility.allowed) {
+        await logWhatsAppEvent(number.organization_id, "ai_skipped", {
+          whatsappNumberId: number.id, provider: incoming.provider,
+          detail: { reason: eligibility.reason ?? "delivery_state_changed" },
+        });
+        return { ...base, aiReplied: false, aiSkippedReason: eligibility.reason ?? "delivery_state_changed" };
+      }
       const responseText = "Não encontrei um pagamento registado associado a esta conversa. Para a equipa confirmar, envie a referência da transferência ou o comprovativo. O pagamento só será confirmado depois de a equipa verificar a entrada do valor.";
       await showTypingIndicator();
       await sendOutgoingMessage({
@@ -1028,6 +1090,19 @@ export async function processIncomingMessage(
       const fallbackText = fallbackProofRecorded
         ? "Recebi o comprovativo. Obrigado por o enviares. A nossa equipa vai verificar o documento e actualizar o estado do pagamento. Por enquanto, o pagamento ainda está pendente de confirmação."
         : "Peço desculpa, estou com uma dificuldade momentânea para processar a tua mensagem. Podes tentar novamente dentro de instantes? Se for urgente, a nossa equipa pode ajudar.";
+      const eligibility = await checkAiReplyEligibility({
+        organizationId: number.organization_id,
+        whatsappNumberId: number.id,
+        conversationId: res.conversation_id!,
+        waMessageId: incoming.waMessageId,
+      });
+      if (!eligibility.allowed) {
+        await logWhatsAppEvent(number.organization_id, "ai_skipped", {
+          whatsappNumberId: number.id, provider: incoming.provider,
+          detail: { reason: eligibility.reason ?? "delivery_state_changed" },
+        });
+        return { ...base, aiReplied: false, aiSkippedReason: eligibility.reason ?? "delivery_state_changed" };
+      }
       await sendOutgoingMessage({
         organizationId: number.organization_id,
         whatsappNumberId: number.id,
@@ -1059,6 +1134,19 @@ export async function processIncomingMessage(
       };
     }
     await waitForResponseDelay(behavior.responseDelaySeconds);
+    const eligibility = await checkAiReplyEligibility({
+      organizationId: number.organization_id,
+      whatsappNumberId: number.id,
+      conversationId: res.conversation_id!,
+      waMessageId: incoming.waMessageId,
+    });
+    if (!eligibility.allowed) {
+      await logWhatsAppEvent(number.organization_id, "ai_skipped", {
+        whatsappNumberId: number.id, provider: incoming.provider,
+        detail: { reason: eligibility.reason ?? "delivery_state_changed" },
+      });
+      return { ...base, aiReplied: false, aiSkippedReason: eligibility.reason ?? "delivery_state_changed" };
+    }
     await sendOutgoingMessage({
       organizationId: number.organization_id,
       whatsappNumberId: number.id,
@@ -1308,7 +1396,6 @@ export async function deliverAiGenerationJob(jobId: string): Promise<{
 
   const result = job.result_payload && typeof job.result_payload === "object"
     ? job.result_payload as Record<string, unknown> : {};
-  const isHumanHandoff = result["intent"] === "human";
   const [numberResult, conversationResult, settingsResult, inboundResult] = await Promise.all([
     admin.from("whatsapp_numbers").select("id,organization_id,status,ai_enabled")
       .eq("id", job.whatsapp_number_id).eq("organization_id", job.organization_id).maybeSingle(),
@@ -1328,7 +1415,8 @@ export async function deliverAiGenerationJob(jobId: string): Promise<{
   const inbound = inboundResult.data;
   if (!number || !conversation || !inbound) return { ok: true, status: "skipped", reason: "source_state_missing" };
   if (number.status !== "connected" || !number.ai_enabled) return { ok: true, status: "skipped", reason: "whatsapp_ai_offline" };
-  if (conversation.status !== "open" || (!conversation.ai_enabled && !isHumanHandoff) || (conversation.assigned_to && !conversation.ai_enabled && !isHumanHandoff)) {
+  // A generated handoff marker never bypasses a human's AI-off decision.
+  if (conversation.status !== "open" || !conversation.ai_enabled) {
     return { ok: true, status: "skipped", reason: "conversation_not_ai_eligible" };
   }
   if (settingsResult.data?.autoreply_enabled === false) return { ok: true, status: "skipped", reason: "auto_reply_off" };
