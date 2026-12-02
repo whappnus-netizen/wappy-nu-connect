@@ -99,7 +99,7 @@ test("conversation credit checks fail closed unless Supabase explicitly allows",
 test("payment proof inference is credit-gated and limited to payment-related messages",async()=>{
  const adapter=await read("../src/lib/ai-engine.server.ts");
  const pipeline=await read("../src/lib/whatsapp/pipeline.server.ts");
- assert.match(adapter,/await consumeAiMessages\\(request\\)/);
+ assert.match(adapter,/await consumeAiMessages\(request\)/);
  assert.match(adapter,/mediaUnderstandingEnabled\(ctx\.agent, input\.messageType\)/);
  assert.match(pipeline,/hasRecentPaymentContext\(number\.organization_id/);
 });
