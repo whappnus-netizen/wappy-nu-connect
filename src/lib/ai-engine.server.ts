@@ -569,17 +569,19 @@ function parseBookingAction(text: string): unknown | null {
   try { return JSON.parse(match[1]) as unknown; } catch { return null; }
 }
 
-async function consumeAiConversation(input: GenerateInput): Promise<void> {
+async function consumeAiMessages(input: GenerateInput): Promise<void> {
   if (input.testMode) return;
   if (!input.conversationId) throw new Error("AI_CONVERSATION_ID_REQUIRED");
-  const { data, error } = await serviceClient().rpc("consume_ai_conversation", {
+  if (!input.messageId) throw new Error("AI_MESSAGE_ID_REQUIRED");
+  const { data, error } = await serviceClient().rpc("consume_ai_messages", {
     p_organization_id: input.organizationId,
     p_conversation_id: input.conversationId,
+    p_message_id: input.messageId,
   });
-  if (error) throw new Error("AI_CONVERSATION_LIMIT_CHECK_FAILED");
+  if (error) throw new Error("AI_MESSAGE_LIMIT_CHECK_FAILED");
   const result = data && typeof data === "object" ? data as Record<string, unknown> : {};
   if (result["allowed"] !== true) {
-    throw new Error(typeof result["reason"] === "string" ? result["reason"] : "AI_CONVERSATION_LIMIT_CHECK_FAILED");
+    throw new Error(typeof result["reason"] === "string" ? result["reason"] : "AI_MESSAGE_LIMIT_CHECK_FAILED");
   }
 }
 
@@ -593,7 +595,7 @@ export async function generateViaWhappNusAI(input: GenerateInput): Promise<Gener
   const attachment = mediaUnderstandingEnabled(ctx.agent, input.messageType)
     ? await loadIncomingAttachment(input) : null;
   const effectiveText = resolveIncomingText(input, attachment);
-  await consumeAiConversation(input);
+  await consumeAiMessages(input);
   const bookingRuntime = await loadBookingRuntime(input, ctx.agent);
   const systemPrompt = [
     buildTenantSystemPrompt(ctx, input.profileName, effectiveText, history),
@@ -836,7 +838,7 @@ export async function analyzePaymentProofViaWhappNusAI(input: {
       transactionDate: null, itemName: null, summary: "Anexo indisponível para análise",
     };
   }
-  await consumeAiConversation(request);
+  await consumeAiMessages(request);
 
   const agent = ctx.agent ?? {};
   const businessContext = [
