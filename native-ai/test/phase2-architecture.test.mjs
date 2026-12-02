@@ -387,7 +387,7 @@ test("AI generation worker treats lost leases as failed state transitions",async
 });
 
 test("Block 7 restricts human conversation controls to authorized organization roles",async()=>{
- const sql=await read("supabase/migrations/20261202142000_block7_human_control_and_rpc_hardening.sql");
+ const sql=await read("../supabase/migrations/20261202142000_block7_human_control_and_rpc_hardening.sql");
  assert.match(sql,/new\.ai_enabled is distinct from old\.ai_enabled/);
  assert.match(sql,/new\.status is distinct from old\.status/);
  assert.match(sql,/new\.assigned_to is distinct from old\.assigned_to/);
@@ -397,14 +397,14 @@ test("Block 7 restricts human conversation controls to authorized organization r
  assert.match(sql,/supervisors update conversation_assignments/);
 });
 test("Block 7 removes direct client execution from trigger-only SECURITY DEFINER functions",async()=>{
- const sql=await read("supabase/migrations/20261202142000_block7_human_control_and_rpc_hardening.sql");
+ const sql=await read("../supabase/migrations/20261202142000_block7_human_control_and_rpc_hardening.sql");
  assert.match(sql,/revoke execute on function public\.notify_kursinha_sale_activation\(\) from public, anon, authenticated/i);
  assert.match(sql,/revoke execute on function public\.touch_support_ticket_from_message\(\) from public, anon, authenticated/i);
 });
 
 test("Block 8 records provider usage telemetry without blocking customer replies",async()=>{
  const adapter=await read("../src/lib/ai-engine.server.ts");
- const sql=await read("supabase/migrations/20261202160000_block8_ai_usage_metering.sql");
+ const sql=await read("../supabase/migrations/20261202160000_block8_ai_usage_metering.sql");
  assert.match(adapter,/usageRaw\["input_tokens"\]/);
  assert.match(adapter,/usageRaw\["prompt_tokens"\]/);
  assert.match(adapter,/ai_usage_events/);
@@ -418,7 +418,7 @@ test("Block 8 records provider usage telemetry without blocking customer replies
 
 test("monthly AI message quotas match paid plan limits and reserve inbound plus AI reply exactly once",async()=>{
  const adapter=await read("../src/lib/ai-engine.server.ts");
- const sql=await read("supabase/migrations/20261202180000_monthly_ai_message_quotas.sql");
+ const sql=await read("../supabase/migrations/20261202180000_monthly_ai_message_quotas.sql");
  assert.match(adapter,/rpc\("consume_ai_messages"/);
  assert.match(adapter,/p_message_id: input\.messageId/);
  assert.match(adapter,/result\["allowed"\] !== true/);
