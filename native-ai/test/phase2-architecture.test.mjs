@@ -99,7 +99,7 @@ test("conversation credit checks fail closed unless Supabase explicitly allows",
 test("payment proof inference is credit-gated and limited to payment-related messages",async()=>{
  const adapter=await read("../src/lib/ai-engine.server.ts");
  const pipeline=await read("../src/lib/whatsapp/pipeline.server.ts");
- assert.match(adapter,/await consumeAiConversation\(request\)/);
+ assert.match(adapter,/await consumeAiMessages\(request\)/);
  assert.match(adapter,/mediaUnderstandingEnabled\(ctx\.agent, input\.messageType\)/);
  assert.match(pipeline,/hasRecentPaymentContext\(number\.organization_id/);
 });
@@ -146,7 +146,7 @@ test("backend retains tenant context, idempotent conversation billing and human-
  assert.match(adapter,/loadTenantContext/);
  assert.match(adapter,/loadConversationHistory/);
  assert.match(adapter,/buildTenantSystemPrompt/);
- assert.match(adapter,/consume_ai_conversation/);
+ assert.match(adapter,/consume_ai_messages/);
  assert.match(adapter,/isPaymentProof: boolean/);
  assert.match(adapter,/reference: cleanText\(parsed/);
  assert.match(adapter,/beneficiaryName: cleanText\(parsed/);
@@ -387,7 +387,7 @@ test("AI generation worker treats lost leases as failed state transitions",async
 });
 
 test("Block 7 restricts human conversation controls to authorized organization roles",async()=>{
- const sql=await read("supabase/migrations/20261202142000_block7_human_control_and_rpc_hardening.sql");
+ const sql=await read("../supabase/migrations/20261202142000_block7_human_control_and_rpc_hardening.sql");
  assert.match(sql,/new\.ai_enabled is distinct from old\.ai_enabled/);
  assert.match(sql,/new\.status is distinct from old\.status/);
  assert.match(sql,/new\.assigned_to is distinct from old\.assigned_to/);
@@ -397,7 +397,62 @@ test("Block 7 restricts human conversation controls to authorized organization r
  assert.match(sql,/supervisors update conversation_assignments/);
 });
 test("Block 7 removes direct client execution from trigger-only SECURITY DEFINER functions",async()=>{
- const sql=await read("supabase/migrations/20261202142000_block7_human_control_and_rpc_hardening.sql");
+ const sql=await read("../supabase/migrations/20261202142000_block7_human_control_and_rpc_hardening.sql");
  assert.match(sql,/revoke execute on function public\.notify_kursinha_sale_activation\(\) from public, anon, authenticated/i);
  assert.match(sql,/revoke execute on function public\.touch_support_ticket_from_message\(\) from public, anon, authenticated/i);
+});
+
+test("Block 8 records provider usage telemetry without blocking customer replies",async()=>{
+ const adapter=await read("../src/lib/ai-engine.server.ts");
+ const sql=await read("../supabase/migrations/20261202160000_block8_ai_usage_metering.sql");
+ assert.match(adapter,/usageRaw\["input_tokens"\]/);
+ assert.match(adapter,/usageRaw\["prompt_tokens"\]/);
+ assert.match(adapter,/ai_usage_events/);
+ assert.match(adapter,/Telemetry is deliberately fail-open/);
+ assert.match(sql,/create table if not exists public\.ai_usage_events/);
+ assert.match(sql,/unique \(request_id\)/);
+ assert.match(sql,/enable row level security/i);
+ assert.match(sql,/revoke all on public\.ai_usage_events from public, anon, authenticated/i);
+ assert.match(sql,/estimated_cost_usd numeric[\s\S]*null/);
+});
+
+test("monthly AI message quotas match paid plan limits and reserve inbound plus AI reply exactly once",async()=>{
+ const adapter=await read("../src/lib/ai-engine.server.ts");
+ const sql=await read("../supabase/migrations/20261202180000_monthly_ai_message_quotas.sql");
+ assert.match(adapter,/rpc\("consume_ai_messages"/);
+ assert.match(adapter,/p_message_id: input\.messageId/);
+ assert.match(adapter,/result\["allowed"\] !== true/);
+ assert.match(sql,/ai_messages_monthly/);
+ assert.match(sql,/start-monthly/);
+ assert.match(sql,/500'::jsonb/);
+ assert.match(sql,/pro-monthly/);
+ assert.match(sql,/1500'::jsonb/);
+ assert.match(sql,/premium-monthly/);
+ assert.match(sql,/4000'::jsonb/);
+ assert.match(sql,/v_used \+ 2 > v_limit/);
+ assert.match(sql,/customer_messages', 1/);
+ assert.match(sql,/ai_replies_reserved', 1/);
+ assert.match(sql,/unique index if not exists ai_credit_ledger_ai_message_idempotency_idx/);
+ assert.match(sql,/revoke all on function public\.consume_ai_messages/);
+});
+
+test("pricing, checkout and subscription screens publish the new AI message quotas",async()=>{
+ const landing=await read("../src/components/landing/premium-landing.tsx");
+ const checkout=await read("../src/routes/assinar.tsx");
+ const subscription=await read("../src/routes/_authenticated/assinatura.tsx");
+ const hook=await read("../src/lib/subscription.ts");
+ assert.match(landing,/500 mensagens com IA\/mês/);
+ assert.match(landing,/1\.500 mensagens com IA\/mês/);
+ assert.match(landing,/4\.000 mensagens com IA\/mês/);
+ assert.match(checkout,/500 mensagens com IA\/mês/);
+ assert.match(checkout,/1\.500 mensagens com IA\/mês/);
+ assert.match(checkout,/4\.000 mensagens com IA\/mês/);
+ assert.match(subscription,/Consumo mensal de mensagens com IA/);
+ assert.match(subscription,/plan\.messages\.toLocaleString/);
+ assert.match(hook,/get_ai_message_usage/);
+});
+test("monthly quota exhaustion does not trigger an AI fallback reply",async()=>{
+ const pipeline=await read("../src/lib/whatsapp/pipeline.server.ts");
+ assert.match(pipeline,/AI_MESSAGES_EXHAUSTED/);
+ assert.match(pipeline,/PLAN_HAS_NO_AI_MESSAGES/);
 });

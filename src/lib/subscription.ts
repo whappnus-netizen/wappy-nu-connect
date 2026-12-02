@@ -9,6 +9,7 @@ export type PlanLimits = {
   team_members?: number;
 };
 export type PlanFeatures = Record<string, boolean>;
+export type AIMessageUsage = { limit: number; used: number; remaining: number; period_start: string | null; period_end: string | null; exhausted: boolean };
 
 export function useSubscriptionAccess(organizationId?: string) {
   const query = useQuery({
@@ -18,7 +19,7 @@ export function useSubscriptionAccess(organizationId?: string) {
     refetchInterval: 15_000,
     refetchOnWindowFocus: true,
     queryFn: async () => {
-      const [subscriptionResult, organizationResult] = await Promise.all([
+      const [subscriptionResult, organizationResult, usageResult] = await Promise.all([
         supabase.from("organization_subscriptions")
           .select("status,current_period_start,current_period_end,amount_aoa,billing_interval,subscription_plans(name,code,limits,features,price_aoa,trial_days)")
           .eq("organization_id", organizationId!)
@@ -29,9 +30,11 @@ export function useSubscriptionAccess(organizationId?: string) {
           .select("status,suspension_reason")
           .eq("id", organizationId!)
           .maybeSingle(),
+        supabase.rpc("get_ai_message_usage", { p_organization_id: organizationId! }),
       ]);
       if (subscriptionResult.error) throw new Error(subscriptionResult.error.message);
       if (organizationResult.error) throw new Error(organizationResult.error.message);
+      if (usageResult.error) throw new Error(usageResult.error.message);
       const subscription = subscriptionResult.data as any;
       const organization = organizationResult.data;
       const plan = subscription?.subscription_plans as {
@@ -52,6 +55,7 @@ export function useSubscriptionAccess(organizationId?: string) {
         priceAoa: Number(subscription?.amount_aoa ?? plan?.price_aoa ?? 0),
         features: (plan?.features ?? {}) as PlanFeatures,
         limits: (plan?.limits ?? {}) as PlanLimits,
+        aiMessageUsage: (usageResult.data ?? null) as AIMessageUsage | null,
         currentPeriodStart: subscription?.current_period_start ?? null,
         currentPeriodEnd: subscription?.current_period_end ?? null,
         organizationStatus: organization?.status ?? "unknown",
@@ -59,5 +63,5 @@ export function useSubscriptionAccess(organizationId?: string) {
       };
     },
   });
-  return { ...query, active: query.data?.active ?? false, limits: query.data?.limits ?? {}, features: query.data?.features ?? {}, planName: query.data?.planName ?? "A verificar plano", planCode: query.data?.planCode ?? null };
+  return { ...query, active: query.data?.active ?? false, limits: query.data?.limits ?? {}, features: query.data?.features ?? {}, aiMessageUsage: query.data?.aiMessageUsage ?? null, planName: query.data?.planName ?? "A verificar plano", planCode: query.data?.planCode ?? null };
 }

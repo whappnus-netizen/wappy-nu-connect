@@ -14,9 +14,9 @@ export const Route = createFileRoute("/_authenticated/assinatura")({
 });
 
 const plans = [
-  { code: "start-monthly", name: "WHAPPNUS Start", price: 5000, checkout: "https://pay.kursinha.com/c/6aca37f7bad1248c97213091", description: "Para começar a atender com método." },
-  { code: "pro-monthly", name: "WHAPPNUS Pro", price: 10000, checkout: "https://pay.kursinha.com/c/6aca8c46e62b25eb5a5f9df3", description: "Para equipas em crescimento." },
-  { code: "premium-monthly", name: "WHAPPNUS Premium", price: 20000, checkout: "https://pay.kursinha.com/c/6acc80e79db7fbd07069b6e0", description: "Para operações com maior volume." },
+  { code: "start-monthly", name: "WHAPPNUS Start", price: 5000, messages: 500, checkout: "https://pay.kursinha.com/c/6aca37f7bad1248c97213091", description: "Para começar a atender com método." },
+  { code: "pro-monthly", name: "WHAPPNUS Pro", price: 10000, messages: 1500, checkout: "https://pay.kursinha.com/c/6aca8c46e62b25eb5a5f9df3", description: "Para equipas em crescimento." },
+  { code: "premium-monthly", name: "WHAPPNUS Premium", price: 20000, messages: 4000, checkout: "https://pay.kursinha.com/c/6acc80e79db7fbd07069b6e0", description: "Para operações com maior volume." },
 ];
 const money = (amount: number) => new Intl.NumberFormat("pt-AO", { style: "currency", currency: "AOA", maximumFractionDigits: 0 }).format(amount);
 const date = (value: string | null) => value ? new Intl.DateTimeFormat("pt-AO", { dateStyle: "long", timeZone: "Africa/Luanda" }).format(new Date(value)) : "Sem data definida";
@@ -56,6 +56,21 @@ function SubscriptionPage() {
           </div>
         </Card>
 
+        {subscription.data?.aiMessageUsage ? (() => {
+          const usage = subscription.data.aiMessageUsage;
+          const percent = usage.limit > 0 ? Math.min(100, Math.round((usage.used / usage.limit) * 100)) : 0;
+          const warning = percent >= 100 ? "Limite mensal atingido. A IA fica pausada até à renovação." : percent >= 85 ? "Está a aproximar-se do limite mensal de mensagens com IA." : percent >= 70 ? "Já utilizou pelo menos 70% da franquia mensal." : "A utilização está dentro da franquia do teu plano.";
+          return <Card>
+            <CardHeader><CardTitle className="text-base">Consumo mensal de mensagens com IA</CardTitle><CardDescription>O limite é partilhado por todos os números WhatsApp e agentes desta organização.</CardDescription></CardHeader>
+            <CardContent className="space-y-3">
+              <div className="flex items-end justify-between gap-3"><p className="text-2xl font-bold tabular-nums">{usage.used.toLocaleString("pt-AO")} <span className="text-sm font-normal text-muted-foreground">/ {usage.limit.toLocaleString("pt-AO")} mensagens</span></p><Badge variant={percent >= 100 ? "destructive" : percent >= 85 ? "secondary" : "outline"}>{percent}%</Badge></div>
+              <div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-all" style={{ width: percent + "%" }} /></div>
+              <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground"><span>{usage.remaining.toLocaleString("pt-AO")} mensagens disponíveis</span><span>Renova com o ciclo da assinatura</span></div>
+              <p className="text-sm text-muted-foreground">{warning}</p>
+            </CardContent>
+          </Card>;
+        })() : null}
+
         <div className="flex items-start gap-3 rounded-xl border border-primary/20 bg-primary/5 p-4">
           <ShieldCheck className="mt-0.5 size-5 shrink-0 text-primary" />
           <div><p className="text-sm font-semibold">Como funciona a renovação?</p><p className="mt-1 text-sm text-muted-foreground">Escolhe o plano, paga no checkout Kursinha usando exactamente este e-mail ({user?.email ?? "da tua conta"}) e aguarda a confirmação automática. O webhook associa a compra à tua organização e actualiza o período. Não precisas de criar outra conta nem outra organização.</p></div>
@@ -68,7 +83,7 @@ function SubscriptionPage() {
               const current = currentCode === plan.code;
               return <Card key={plan.code} className={current ? "border-primary shadow-sm" : ""}>
                 <CardHeader><div className="flex items-center justify-between gap-2"><CardTitle className="text-base">{plan.name}</CardTitle>{current && <Badge>Plano actual</Badge>}</div><CardDescription>{plan.description}</CardDescription><p className="pt-2 text-2xl font-bold">{money(plan.price)}<span className="text-xs font-normal text-muted-foreground"> / mês</span></p></CardHeader>
-                <CardContent><ul className="mb-4 space-y-2 text-xs text-muted-foreground"><li className="flex items-center gap-2"><CheckCircle2 className="size-3 text-primary" />Pagamento seguro via Kursinha</li><li className="flex items-center gap-2"><CheckCircle2 className="size-3 text-primary" />Activação automática após confirmação</li><li className="flex items-center gap-2"><CheckCircle2 className="size-3 text-primary" />Sem criar nova conta</li></ul><Button asChild className="w-full" variant={current ? "default" : "outline"}><a href={plan.checkout} target="_blank" rel="noopener noreferrer"><CreditCard className="mr-2 size-4" />{current ? "Renovar este plano" : "Escolher este plano"}<ExternalLink className="ml-2 size-3" /></a></Button></CardContent>
+                <CardContent><ul className="mb-4 space-y-2 text-xs text-muted-foreground"><li className="flex items-center gap-2"><CheckCircle2 className="size-3 text-primary" />{plan.messages.toLocaleString("pt-AO")} mensagens com IA/mês</li><li className="flex items-center gap-2"><CheckCircle2 className="size-3 text-primary" />Pagamento seguro via Kursinha</li><li className="flex items-center gap-2"><CheckCircle2 className="size-3 text-primary" />Activação automática após confirmação</li><li className="flex items-center gap-2"><CheckCircle2 className="size-3 text-primary" />Sem criar nova conta</li></ul><Button asChild className="w-full" variant={current ? "default" : "outline"}><a href={plan.checkout} target="_blank" rel="noopener noreferrer"><CreditCard className="mr-2 size-4" />{current ? "Renovar este plano" : "Escolher este plano"}<ExternalLink className="ml-2 size-3" /></a></Button></CardContent>
               </Card>;
             })}
           </div>

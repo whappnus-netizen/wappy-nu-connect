@@ -9,7 +9,7 @@ const plans = {
     price: "5.000",
     checkoutUrl: "https://pay.kursinha.com/c/6aca37f7bad1248c97213091",
     description: "Para começar a atender com método.",
-    benefits: ["1 número WhatsApp", "1 agente IA", "1.500 mensagens com IA/mês", "2 automações activas", "Inbox, contactos e CRM"],
+    benefits: ["1 número WhatsApp", "1 agente IA", "500 mensagens com IA/mês", "2 automações activas", "Inbox, contactos e CRM"],
   },
   "pro-monthly": {
     code: "pro-monthly",
@@ -17,7 +17,7 @@ const plans = {
     price: "10.000",
     checkoutUrl: "https://pay.kursinha.com/c/6aca8c46e62b25eb5a5f9df3",
     description: "Para equipas em crescimento.",
-    benefits: ["2 números WhatsApp", "2 agentes IA", "4.000 mensagens com IA/mês", "5 automações activas", "Até 3 membros adicionais"],
+    benefits: ["2 números WhatsApp", "2 agentes IA", "1.500 mensagens com IA/mês", "5 automações activas", "Até 3 membros adicionais"],
   },
   "premium-monthly": {
     code: "premium-monthly",
@@ -25,7 +25,7 @@ const plans = {
     price: "20.000",
     checkoutUrl: "https://pay.kursinha.com/c/6acc80e79db7fbd07069b6e0",
     description: "Para operações com maior volume.",
-    benefits: ["4 números WhatsApp", "4 agentes IA", "10.000 mensagens com IA/mês", "15 automações activas", "Até 9 membros adicionais"],
+    benefits: ["4 números WhatsApp", "4 agentes IA", "4.000 mensagens com IA/mês", "15 automações activas", "Até 9 membros adicionais"],
   },
 } as const;
 

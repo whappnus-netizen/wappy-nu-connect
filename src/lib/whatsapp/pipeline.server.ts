@@ -1082,7 +1082,7 @@ export async function processIncomingMessage(
         return { ...base, aiReplied: false, aiSkippedReason: "generation_pending" };
       }
       // Não contornar limites de plano nem estados de atendimento intencionais.
-      if (["AUTO_REPLY_DISABLED", "NO_ACTIVE_AGENT", "SUBSCRIPTION_REQUIRED", "ACCOUNT_SUSPENDED", "AI_CONVERSATIONS_EXHAUSTED", "PLAN_HAS_NO_AI_CONVERSATIONS"].includes(errorCode)) {
+      if (["AUTO_REPLY_DISABLED", "NO_ACTIVE_AGENT", "SUBSCRIPTION_REQUIRED", "ACCOUNT_SUSPENDED", "AI_CONVERSATIONS_EXHAUSTED", "PLAN_HAS_NO_AI_CONVERSATIONS", "AI_MESSAGES_EXHAUSTED", "PLAN_HAS_NO_AI_MESSAGES", "AI_MESSAGE_LIMIT_CHECK_FAILED", "AI_MESSAGE_ID_REQUIRED"].includes(errorCode)) {
         await proofFallbackPromise;
         return { ...base, aiReplied: false, aiSkippedReason: errorCode };
       }

@@ -384,7 +384,8 @@ async function enqueueGenerationForRetry(input: GenerateInput): Promise<void> {
 
 
 type OrchestratorMessage = { role: "system" | "user" | "assistant"; content: unknown };
-type OrchestratorResult = { content: string; provider: string; model: string };
+type OrchestratorUsage = { inputTokens: number | null; outputTokens: number | null; totalTokens: number | null };
+type OrchestratorResult = { content: string; provider: string; model: string; usage: OrchestratorUsage };
 
 async function callOrchestrator(input: {
   organizationId: string;
@@ -399,6 +400,7 @@ async function callOrchestrator(input: {
   maxTokens?: number;
   metadata?: Record<string, unknown>;
 }): Promise<OrchestratorResult> {
+  const callStartedAt = Date.now();
   const config = orchestratorConfig();
   const timestamp = String(Math.floor(Date.now() / 1000));
   const nonce = randomUUID();
@@ -463,11 +465,44 @@ async function callOrchestrator(input: {
   }
   const content = cleanText(data["content"], 20_000);
   if (!content) throw new Error("ORCHESTRATOR_EMPTY_COMPLETION");
-  return {
-    content,
-    provider: cleanText(data["provider"], 60) || "unknown",
-    model: cleanText(data["model"], 120) || "unknown",
+  const usageRaw = data["usage"] && typeof data["usage"] === "object"
+    ? data["usage"] as Record<string, unknown>
+    : data["usage_metadata"] && typeof data["usage_metadata"] === "object"
+      ? data["usage_metadata"] as Record<string, unknown> : {};
+  const asTokenCount = (...values: unknown[]): number | null => {
+    const value = values.find((candidate) => typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate >= 0);
+    return typeof value === "number" ? value : null;
   };
+  const inputTokens = asTokenCount(usageRaw["input_tokens"], usageRaw["prompt_tokens"], usageRaw["promptTokenCount"]);
+  const outputTokens = asTokenCount(usageRaw["output_tokens"], usageRaw["completion_tokens"], usageRaw["candidatesTokenCount"]);
+  const totalTokens = asTokenCount(usageRaw["total_tokens"], usageRaw["totalTokens"], usageRaw["totalTokenCount"]);
+  const provider = cleanText(data["provider"], 60) || "unknown";
+  const model = cleanText(data["model"], 120) || "unknown";
+  const requestId = cleanText(requestBody.request_id, 100);
+  const metadata = input.metadata ?? {};
+  const usageEvent = {
+    organization_id: input.organizationId,
+    conversation_id: input.conversationId ?? null,
+    whatsapp_number_id: typeof metadata["whatsapp_number_id"] === "string" ? metadata["whatsapp_number_id"] : null,
+    agent_id: typeof metadata["agent_id"] === "string" ? metadata["agent_id"] : null,
+    request_id: requestId,
+    provider,
+    model,
+    input_tokens: inputTokens,
+    output_tokens: outputTokens,
+    total_tokens: totalTokens ?? (inputTokens !== null && outputTokens !== null ? inputTokens + outputTokens : null),
+    modality: (input.capabilitiesRequired ?? ["text"]).join(",").slice(0, 40),
+    latency_ms: Math.max(0, Date.now() - callStartedAt),
+    metadata: { task_type: input.taskType, test_mode: metadata["test_mode"] === true, usage_reported: Object.keys(usageRaw).length > 0 },
+  };
+  // Telemetry is deliberately fail-open: an analytics write must never block a customer reply.
+  try {
+    const { error } = await serviceClient().from("ai_usage_events").insert(usageEvent);
+    if (error) console.error("[WHAPPNUS_AI_USAGE_WRITE_FAILED]", error.code ?? "DB_ERROR");
+  } catch {
+    console.error("[WHAPPNUS_AI_USAGE_WRITE_FAILED]", "UNEXPECTED_ERROR");
+  }
+  return { content, provider, model, usage: { inputTokens, outputTokens, totalTokens: usageEvent.total_tokens } };
 }
 
 type BookingRuntimeContext = {
@@ -534,17 +569,19 @@ function parseBookingAction(text: string): unknown | null {
   try { return JSON.parse(match[1]) as unknown; } catch { return null; }
 }
 
-async function consumeAiConversation(input: GenerateInput): Promise<void> {
+async function consumeAiMessages(input: GenerateInput): Promise<void> {
   if (input.testMode) return;
   if (!input.conversationId) throw new Error("AI_CONVERSATION_ID_REQUIRED");
-  const { data, error } = await serviceClient().rpc("consume_ai_conversation", {
+  if (!input.messageId) throw new Error("AI_MESSAGE_ID_REQUIRED");
+  const { data, error } = await serviceClient().rpc("consume_ai_messages", {
     p_organization_id: input.organizationId,
     p_conversation_id: input.conversationId,
+    p_message_id: input.messageId,
   });
-  if (error) throw new Error("AI_CONVERSATION_LIMIT_CHECK_FAILED");
+  if (error) throw new Error("AI_MESSAGE_LIMIT_CHECK_FAILED");
   const result = data && typeof data === "object" ? data as Record<string, unknown> : {};
   if (result["allowed"] !== true) {
-    throw new Error(typeof result["reason"] === "string" ? result["reason"] : "AI_CONVERSATION_LIMIT_CHECK_FAILED");
+    throw new Error(typeof result["reason"] === "string" ? result["reason"] : "AI_MESSAGE_LIMIT_CHECK_FAILED");
   }
 }
 
@@ -558,7 +595,7 @@ export async function generateViaWhappNusAI(input: GenerateInput): Promise<Gener
   const attachment = mediaUnderstandingEnabled(ctx.agent, input.messageType)
     ? await loadIncomingAttachment(input) : null;
   const effectiveText = resolveIncomingText(input, attachment);
-  await consumeAiConversation(input);
+  await consumeAiMessages(input);
   const bookingRuntime = await loadBookingRuntime(input, ctx.agent);
   const systemPrompt = [
     buildTenantSystemPrompt(ctx, input.profileName, effectiveText, history),
@@ -801,7 +838,7 @@ export async function analyzePaymentProofViaWhappNusAI(input: {
       transactionDate: null, itemName: null, summary: "Anexo indisponível para análise",
     };
   }
-  await consumeAiConversation(request);
+  await consumeAiMessages(request);
 
   const agent = ctx.agent ?? {};
   const businessContext = [
