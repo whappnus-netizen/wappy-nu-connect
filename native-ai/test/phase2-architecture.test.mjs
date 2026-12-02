@@ -418,7 +418,7 @@ test("Block 8 records provider usage telemetry without blocking customer replies
 
 test("monthly AI message quotas match paid plan limits and reserve inbound plus AI reply exactly once",async()=>{
  const adapter=await read("../src/lib/ai-engine.server.ts");
- const sql=await read("supabase/migrations/20261202180000_monthly_ai_message_quotas.sql");
+ const sql=await read("../supabase/migrations/20261202180000_monthly_ai_message_quotas.sql");
  assert.match(adapter,/rpc\("consume_ai_messages"/);
  assert.match(adapter,/p_message_id: input\.messageId/);
  assert.match(adapter,/result\["allowed"\] !== true/);
