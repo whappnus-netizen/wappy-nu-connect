@@ -401,3 +401,17 @@ test("Block 7 removes direct client execution from trigger-only SECURITY DEFINER
  assert.match(sql,/revoke execute on function public\.notify_kursinha_sale_activation\(\) from public, anon, authenticated/i);
  assert.match(sql,/revoke execute on function public\.touch_support_ticket_from_message\(\) from public, anon, authenticated/i);
 });
+
+test("Block 8 records provider usage telemetry without blocking customer replies",async()=>{
+ const adapter=await read("../src/lib/ai-engine.server.ts");
+ const sql=await read("supabase/migrations/20261202160000_block8_ai_usage_metering.sql");
+ assert.match(adapter,/usageRaw\["input_tokens"\]/);
+ assert.match(adapter,/usageRaw\["prompt_tokens"\]/);
+ assert.match(adapter,/ai_usage_events/);
+ assert.match(adapter,/Telemetry is deliberately fail-open/);
+ assert.match(sql,/create table if not exists public\.ai_usage_events/);
+ assert.match(sql,/unique \(request_id\)/);
+ assert.match(sql,/enable row level security/i);
+ assert.match(sql,/revoke all on public\.ai_usage_events from public, anon, authenticated/i);
+ assert.match(sql,/estimated_cost_usd numeric[\s\S]*null/);
+});
