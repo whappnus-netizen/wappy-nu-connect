@@ -418,7 +418,7 @@ test("Block 8 records provider usage telemetry without blocking customer replies
 
 test("monthly AI message quotas match paid plan limits and reserve inbound plus AI reply exactly once",async()=>{
  const adapter=await read("../src/lib/ai-engine.server.ts");
- const sql=await read("../supabase/migrations/20261202180000_monthly_ai_message_quotas.sql");
+ const sql=await read("supabase/migrations/20261202180000_monthly_ai_message_quotas.sql");
  assert.match(adapter,/rpc\("consume_ai_messages"/);
  assert.match(adapter,/p_message_id: input\.messageId/);
  assert.match(adapter,/result\["allowed"\] !== true/);
@@ -434,4 +434,25 @@ test("monthly AI message quotas match paid plan limits and reserve inbound plus 
  assert.match(sql,/ai_replies_reserved', 1/);
  assert.match(sql,/unique index if not exists ai_credit_ledger_ai_message_idempotency_idx/);
  assert.match(sql,/revoke all on function public\.consume_ai_messages/);
+});
+
+test("pricing, checkout and subscription screens publish the new AI message quotas",async()=>{
+ const landing=await read("../src/components/landing/premium-landing.tsx");
+ const checkout=await read("../src/routes/assinar.tsx");
+ const subscription=await read("../src/routes/_authenticated/assinatura.tsx");
+ const hook=await read("../src/lib/subscription.ts");
+ assert.match(landing,/500 mensagens com IA\/mês/);
+ assert.match(landing,/1\.500 mensagens com IA\/mês/);
+ assert.match(landing,/4\.000 mensagens com IA\/mês/);
+ assert.match(checkout,/500 mensagens com IA\/mês/);
+ assert.match(checkout,/1\.500 mensagens com IA\/mês/);
+ assert.match(checkout,/4\.000 mensagens com IA\/mês/);
+ assert.match(subscription,/Consumo mensal de mensagens com IA/);
+ assert.match(subscription,/plan\.messages\.toLocaleString/);
+ assert.match(hook,/get_ai_message_usage/);
+});
+test("monthly quota exhaustion does not trigger an AI fallback reply",async()=>{
+ const pipeline=await read("../src/lib/whatsapp/pipeline.server.ts");
+ assert.match(pipeline,/AI_MESSAGES_EXHAUSTED/);
+ assert.match(pipeline,/PLAN_HAS_NO_AI_MESSAGES/);
 });
