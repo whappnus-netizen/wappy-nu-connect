@@ -385,3 +385,19 @@ test("AI generation worker treats lost leases as failed state transitions",async
  assert.match(worker,/generation_finish_failed/);
  assert.match(worker,/delivery_finish_failed/);
 });
+
+test("Block 7 restricts human conversation controls to authorized organization roles",async()=>{
+ const sql=await read("supabase/migrations/20261202142000_block7_human_control_and_rpc_hardening.sql");
+ assert.match(sql,/new\.ai_enabled is distinct from old\.ai_enabled/);
+ assert.match(sql,/new\.status is distinct from old\.status/);
+ assert.match(sql,/new\.assigned_to is distinct from old\.assigned_to/);
+ assert.match(sql,/OWNER.*ADMIN.*SUPERVISOR/);
+ assert.match(sql,/new\.organization_id is distinct from old\.organization_id/);
+ assert.match(sql,/supervisors write conversation_assignments/);
+ assert.match(sql,/supervisors update conversation_assignments/);
+});
+test("Block 7 removes direct client execution from trigger-only SECURITY DEFINER functions",async()=>{
+ const sql=await read("supabase/migrations/20261202142000_block7_human_control_and_rpc_hardening.sql");
+ assert.match(sql,/revoke execute on function public\.notify_kursinha_sale_activation\(\) from public, anon, authenticated/i);
+ assert.match(sql,/revoke execute on function public\.touch_support_ticket_from_message\(\) from public, anon, authenticated/i);
+});
