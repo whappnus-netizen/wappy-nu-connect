@@ -144,3 +144,54 @@ grant execute on function public.consume_ai_messages(uuid, uuid, text) to servic
 
 comment on function public.consume_ai_messages(uuid, uuid, text) is
   'Service-only monthly AI message quota. Atomically reserves one inbound customer message and one AI reply per unique WhatsApp message ID.';
+
+
+create or replace function public.get_ai_message_usage(p_organization_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $function$
+declare
+  v_subscription record;
+  v_limit bigint;
+  v_used bigint;
+  v_start timestamptz;
+  v_end timestamptz;
+begin
+  if auth.uid() is null or not public.is_member(p_organization_id) then
+    raise exception 'NOT_AUTHORIZED' using errcode = '42501';
+  end if;
+
+  select s.current_period_start, s.current_period_end, p.limits
+    into v_subscription
+  from public.organization_subscriptions s
+  join public.subscription_plans p on p.id = s.plan_id
+  where s.organization_id = p_organization_id
+  order by s.created_at desc
+  limit 1;
+
+  v_start := coalesce(v_subscription.current_period_start, date_trunc('month', now()));
+  v_end := v_subscription.current_period_end;
+  v_limit := coalesce(nullif(v_subscription.limits->>'ai_messages_monthly', '')::bigint, 0);
+
+  select coalesce(sum(-units), 0) into v_used
+  from public.ai_credit_ledger
+  where organization_id = p_organization_id
+    and reason = 'ai_message'
+    and created_at >= v_start
+    and (v_end is null or created_at < v_end);
+
+  return jsonb_build_object(
+    'limit', v_limit,
+    'used', v_used,
+    'remaining', greatest(v_limit - v_used, 0),
+    'period_start', v_start,
+    'period_end', v_end,
+    'exhausted', v_limit <= v_used
+  );
+end
+$function$;
+
+revoke all on function public.get_ai_message_usage(uuid) from public, anon;
+grant execute on function public.get_ai_message_usage(uuid) to authenticated, service_role;
