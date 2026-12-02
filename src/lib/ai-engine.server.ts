@@ -475,7 +475,7 @@ async function callOrchestrator(input: {
   };
   const inputTokens = asTokenCount(usageRaw["input_tokens"], usageRaw["prompt_tokens"], usageRaw["promptTokenCount"]);
   const outputTokens = asTokenCount(usageRaw["output_tokens"], usageRaw["completion_tokens"], usageRaw["candidatesTokenCount"]);
-  const totalTokens = asTokenCount(usageRaw["total_tokens"], usageRaw["totalTokens"]);
+  const totalTokens = asTokenCount(usageRaw["total_tokens"], usageRaw["totalTokens"], usageRaw["totalTokenCount"]);
   const provider = cleanText(data["provider"], 60) || "unknown";
   const model = cleanText(data["model"], 120) || "unknown";
   const requestId = cleanText(requestBody.request_id, 100);
