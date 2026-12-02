@@ -422,7 +422,7 @@ test("monthly AI message quotas match paid plan limits and reserve inbound plus 
  assert.match(adapter,/rpc\("consume_ai_messages"/);
  assert.match(adapter,/p_message_id: input\.messageId/);
  assert.match(adapter,/result\["allowed"\] !== true/);
- assert.match(sql,/ai_messages_monthly/',);
+ assert.match(sql,/ai_messages_monthly/);
  assert.match(sql,/start-monthly/);
  assert.match(sql,/500'::jsonb/);
  assert.match(sql,/pro-monthly/);
