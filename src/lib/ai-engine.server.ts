@@ -173,10 +173,12 @@ async function loadTenantContext(input: GenerateInput): Promise<AgentContext> {
 }
 
 async function loadConversationHistory(input: GenerateInput): Promise<Array<{ role: "user" | "assistant"; content: string }>> {
-  if (input.history?.length) return input.history.slice(-MAX_HISTORY_MESSAGES);
-  if (!input.conversationId && !input.contactId) return [];
-  // Recover recent context across closed/reopened conversations for this exact
-  // contact, organization and WhatsApp number. Never cross tenant or number.
+  const suppliedHistory = Array.isArray(input.history)
+    ? input.history.filter((turn) => turn && (turn.role === "user" || turn.role === "assistant") && cleanText(turn.content, 2500))
+    : [];
+  // Persisted messages are the source of truth. A caller may supply only a
+  // partial in-memory history; never let it hide the durable conversation.
+  if (!input.conversationId && !input.contactId) return suppliedHistory.slice(-MAX_HISTORY_MESSAGES);
   let historyQuery = serviceClient().from("messages")
     .select("direction,body,wa_message_id,created_at,id")
     .eq("organization_id", input.organizationId)
@@ -193,23 +195,18 @@ async function loadConversationHistory(input: GenerateInput): Promise<Array<{ ro
   if (error) throw new Error("AI_HISTORY_LOAD_FAILED: " + error.message);
   const currentWaMessageId = cleanText(input.messageId, 200);
   const currentMessageWasFound = Boolean(currentWaMessageId && (data ?? []).some((row) => row.wa_message_id === currentWaMessageId));
-  const rows = (data ?? []).filter((row) => {
-    // Exclude this exact inbound event by provider message ID. Do not blindly
-    // remove the newest row: timestamp ties can otherwise drop the previous AI turn.
-    if (currentWaMessageId && row.wa_message_id === currentWaMessageId) return false;
-    return true;
-  });
+  const rows = (data ?? []).filter((row) => !currentWaMessageId || row.wa_message_id !== currentWaMessageId);
   const turns = rows.reverse().map((row) => ({
     role: row.direction === "inbound" ? "user" as const : "assistant" as const,
     content: cleanText(row.body, 2500),
   })).filter((turn) => turn.content);
-  // Compatibility fallback if the current event has no persisted provider ID.
   if ((!currentWaMessageId || !currentMessageWasFound) && turns.length &&
       turns[turns.length - 1]?.role === "user" &&
       turns[turns.length - 1]?.content === cleanText(input.text, 2500)) {
     turns.pop();
   }
-  return turns.slice(-MAX_HISTORY_MESSAGES);
+  // Fall back to caller context only when no durable messages exist yet.
+  return (turns.length ? turns : suppliedHistory).slice(-MAX_HISTORY_MESSAGES);
 }
 
 function assertOrchestratorContextAllowed(): void {
@@ -738,6 +735,15 @@ export async function generateViaWhappNusAI(input: GenerateInput): Promise<Gener
   const confidence = 0;
   const reactionEmoji = null;
   let safeAnswer = answer.replaceAll(handoffMarker, "").trim();
+  const explicitlyAskedIdentity = /\b(quem és|qual é o teu nome|como te chamas|quem está a falar)\b/i.test(effectiveText);
+  if (history.some((turn) => turn.role === "assistant" && turn.content.trim()) && !explicitlyAskedIdentity) {
+    const sentences = safeAnswer.match(/[^.!?\n]+[.!?]?/g) ?? [safeAnswer];
+    const withoutRepeatedIntro = sentences
+      .filter((sentence) => !/^\s*(?:olá\b|seja muito bem-vind[oa]\b|chamo-me\b|sou (?:o|a) atendente (?:comercial )?|sou (?:o|a) assistente virtual\b)/i.test(sentence))
+      .join(" ")
+      .trim();
+    if (withoutRepeatedIntro) safeAnswer = withoutRepeatedIntro;
+  }
 
   if (handoffRequired) {
     if (input.conversationId && !input.testMode) {
