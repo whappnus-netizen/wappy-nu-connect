@@ -68,7 +68,7 @@ export function updateConversationState(
       state.etapa_do_funil = "descoberta";
       state.necessidades_e_dores = pushUnique(state.necessidades_e_dores, clientText);
     }
-    const interest = clientText.match(/(?:procuro|preciso de|tenho interesse em|gostaria de|quero comprar|quero adquirir|quero o|quero a|quero um|quero uma)\\s+([^.!?]{3,100})/i);
+    const interest = clientText.match(/(?:procuro|preciso de|tenho interesse em|gostaria de|quero comprar|quero adquirir|quero o|quero a|quero um|quero uma)\s+([^.!?]{3,100})/i);
     if (interest?.[1]) state.interesse_principal = interest[1].trim();
   }
   for (const turn of history) {
