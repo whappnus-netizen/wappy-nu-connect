@@ -244,43 +244,6 @@ async function loadTenantContext(input: GenerateInput): Promise<AgentContext> {
   };
 }
 
-async function loadConversationHistory(input: GenerateInput): Promise<Array<{ role: "user" | "assistant"; content: string }>> {
-  const suppliedHistory = Array.isArray(input.history)
-    ? input.history.filter((turn) => turn && (turn.role === "user" || turn.role === "assistant") && cleanText(turn.content, 2500))
-    : [];
-  // Persisted messages are the source of truth. A caller may supply only a
-  // partial in-memory history; never let it hide the durable conversation.
-  if (!input.conversationId && !input.contactId) return suppliedHistory.slice(-MAX_HISTORY_MESSAGES);
-  let historyQuery = serviceClient().from("messages")
-    .select("direction,body,wa_message_id,created_at,id")
-    .eq("organization_id", input.organizationId)
-    .eq("whatsapp_number_id", input.whatsappNumberId);
-  if (input.contactId) {
-    historyQuery = historyQuery.eq("contact_id", input.contactId);
-  } else if (input.conversationId) {
-    historyQuery = historyQuery.eq("conversation_id", input.conversationId);
-  }
-  const { data, error } = await historyQuery
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(MAX_HISTORY_MESSAGES + 1);
-  if (error) throw new Error("AI_HISTORY_LOAD_FAILED: " + error.message);
-  const currentWaMessageId = cleanText(input.messageId, 200);
-  const currentMessageWasFound = Boolean(currentWaMessageId && (data ?? []).some((row) => row.wa_message_id === currentWaMessageId));
-  const rows = (data ?? []).filter((row) => !currentWaMessageId || row.wa_message_id !== currentWaMessageId);
-  const turns = rows.reverse().map((row) => ({
-    role: row.direction === "inbound" ? "user" as const : "assistant" as const,
-    content: cleanText(row.body, 2500),
-  })).filter((turn) => turn.content);
-  if ((!currentWaMessageId || !currentMessageWasFound) && turns.length &&
-      turns[turns.length - 1]?.role === "user" &&
-      turns[turns.length - 1]?.content === cleanText(input.text, 2500)) {
-    turns.pop();
-  }
-  // Fall back to caller context only when no durable messages exist yet.
-  return (turns.length ? turns : suppliedHistory).slice(-MAX_HISTORY_MESSAGES);
-}
-
 function assertOrchestratorContextAllowed(): void {
   const context = cleanText(process.env["CONTEXT"], 40).toLowerCase();
   const isNetlify = process.env["NETLIFY"] === "true";
