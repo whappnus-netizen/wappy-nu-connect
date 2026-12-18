@@ -310,9 +310,9 @@ async function persistConversationMemory(
 ): Promise<{ state: ConversationAiState; summary: string }> {
   if (!input.conversationId) return previous;
   const state = updateConversationState(previous.state, input, history);
-  const clientLine = cleanText(input.text, 300);
-  const summaryLine = clientLine ? "Cliente: " + clientLine : "";
-  const summary = [previous.summary, summaryLine].filter(Boolean).join("\n").slice(-6000);
+  // The database message trigger maintains the rolling summary for inbound,
+  // AI and human messages; do not append the current inbound twice here.
+  const summary = previous.summary;
   const { error } = await serviceClient().from("conversation_ai_state").upsert({
     conversation_id: input.conversationId,
     organization_id: input.organizationId,
