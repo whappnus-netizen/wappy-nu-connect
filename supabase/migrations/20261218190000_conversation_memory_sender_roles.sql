@@ -97,11 +97,11 @@ select
   ),
   coalesce((
     select right(string_agg(
-      case when recent.direction = 'inbound' then 'Cliente: ' else 'Empresa: ' end || left(coalesce(recent.body,''), 240),
+      case recent.sender_role when 'cliente' then 'Cliente: ' when 'humano_dono' then 'Equipa humana: ' else 'Atendente IA: ' end || left(coalesce(recent.body,''), 240),
       E'\n' order by recent.created_at asc, recent.id asc
     ), 6000)
     from (
-      select m.direction, m.body, m.created_at, m.id
+      select m.direction, m.sender_role, m.body, m.created_at, m.id
       from public.messages m
       where m.conversation_id = c.id and m.organization_id = c.organization_id
       order by m.created_at desc, m.id desc
@@ -151,7 +151,7 @@ begin
       'informacoes_ja_fornecidas', '[]'::jsonb,
       'perguntas_ja_feitas_pela_ia', '[]'::jsonb,
       'etapa_do_funil', 'saudacao',
-      'ultima_acao_do_cliente', null
+      'ultima_acao_do_cliente', case when new.sender_role = 'cliente' then left(coalesce(new.body,''),300) else null end
     ),
     left(role_label || left(coalesce(new.body,''), 300), 6000),
     coalesce(new.sent_at, new.created_at, now()),
@@ -161,7 +161,7 @@ begin
   set state = case
         when new.sender_role <> 'cliente'
           then jsonb_set(current_memory.state, '{ja_se_apresentou}', 'true'::jsonb, true)
-        else current_memory.state
+        else jsonb_set(current_memory.state, '{ultima_acao_do_cliente}', to_jsonb(left(coalesce(new.body,''),300)), true)
       end,
       summary = right(
         concat_ws(E'\n', nullif(current_memory.summary,''), role_label || left(coalesce(new.body,''),300)),
