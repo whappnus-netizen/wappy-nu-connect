@@ -78,7 +78,7 @@ test("out-of-training requests must be handed to a human instead of inventing fa
   const source = await readFile(new URL("../../src/lib/ai-engine.server.ts", import.meta.url), "utf8");
   assert.match(source, /Nunca inventes preços, prazos, produtos, stock, políticas/);
   assert.match(source, /Se faltar informação[\s\S]{0,140}WHAPPNUS_HANDOFF/);
-  assert.match(source, /const handoffMarker = "\\[\\[WHAPPNUS_HANDOFF\\]\\]"/);
+  assert.ok(source.includes('const handoffMarker = "[[WHAPPNUS_HANDOFF]]";'));
 });
 
 test("human-authored outbound WhatsApp messages are labelled in model history", async () => {
