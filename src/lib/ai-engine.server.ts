@@ -98,13 +98,13 @@ function cleanText(value: unknown, max: number): string {
 }
 
 function relevanceScore(value: string, query: string): number {
-  const tokens = [...new Set((query.toLocaleLowerCase("pt-AO").match(/[\\p{L}\\p{N}]{3,}/gu) ?? []).filter((token) => !["para", "com", "que", "uma", "uns", "das", "dos", "por", "como", "qual"].includes(token)))];
+  const tokens = [...new Set((query.toLocaleLowerCase("pt-AO").match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((token) => !["para", "com", "que", "uma", "uns", "das", "dos", "por", "como", "qual"].includes(token)))];
   const haystack = value.toLocaleLowerCase("pt-AO");
   return tokens.reduce((score, token) => score + (haystack.includes(token) ? haystack.split(token).length - 1 : 0), 0);
 }
 
 function pushUnique(items: string[], value: string, limit = 12): string[] {
-  const normalized = value.trim().replace(/\\s+/g, " ").slice(0, 240);
+  const normalized = value.trim().replace(/\s+/g, " ").slice(0, 240);
   if (!normalized) return items.slice(-limit);
   const exists = items.some((item) => item.toLocaleLowerCase("pt-AO") === normalized.toLocaleLowerCase("pt-AO"));
   return (exists ? items : [...items, normalized]).slice(-limit);
@@ -141,16 +141,16 @@ function updateConversationState(
       state.etapa_do_funil = "descoberta";
       state.necessidades_e_dores = pushUnique(state.necessidades_e_dores, clientText);
     }
-    const interest = clientText.match(/(?:quero|procuro|preciso de|tenho interesse em|gostaria de)\\s+([^.!?]{3,100})/i);
+    const interest = clientText.match(/(?:quero|procuro|preciso de|tenho interesse em|gostaria de)\s+([^.!?]{3,100})/i);
     if (interest?.[1]) state.interesse_principal = interest[1].trim();
   }
   for (const turn of history) {
     if (turn.senderRole === "ia" && turn.content.includes("?")) {
-      const questions = turn.content.split(/(?<=[?])\\s+/).filter((part) => part.includes("?"));
+      const questions = turn.content.split(/(?<=[?])\s+/).filter((part) => part.includes("?"));
       for (const question of questions) state.perguntas_ja_feitas_pela_ia = pushUnique(state.perguntas_ja_feitas_pela_ia, question, 15);
     }
     if ((turn.senderRole === "ia" || turn.senderRole === "humano_dono") &&
-        /(\\bKz\\b|pre[cç]o|prazo|entrega|desconto|pagamento|garantia|condi[cç][aã]o)/i.test(turn.content)) {
+        /(\bKz\b|pre[cç]o|prazo|entrega|desconto|pagamento|garantia|condi[cç][aã]o)/i.test(turn.content)) {
       state.informacoes_ja_fornecidas = pushUnique(state.informacoes_ja_fornecidas, turn.content, 12);
     }
     if (turn.senderRole === "humano_dono") state.ja_se_apresentou = true;
@@ -217,24 +217,24 @@ function buildTenantSystemPrompt(ctx: AgentContext, profileName?: string | null,
     .map((item, index) => ({ item, index, score: relevanceScore([item.input, item.output].filter(Boolean).join(" "), query) }))
     .sort((x, y) => y.score - x.score || x.index - y.index).slice(0, 8).map((entry) => entry.item);
   const examples = rankedExamples.map((item) => {
-    const line = "Cliente: " + cleanText(item.input, 700) + "\\nResposta de referência: " + cleanText(item.output, 900);
+    const line = "Cliente: " + cleanText(item.input, 700) + "\nResposta de referência: " + cleanText(item.output, 900);
     if (exampleChars + line.length > MAX_EXAMPLES_CHARS) return "";
     exampleChars += line.length;
     return line;
   }).filter(Boolean);
 
-  const sections = [fixedRules.join("\\n"), "TREINAMENTO ESPECÍFICO DESTA EMPRESA (fonte da verdade)\\n" + training.join("\\n")];
-  if (knowledge.length) sections.push("BASE DE CONHECIMENTO DA EMPRESA\\n" + knowledge.join("\\n"));
-  if (examples.length) sections.push("EXEMPLOS DE ESTILO E PROCEDIMENTO (não são fonte de factos)\\n" + examples.join("\\n\\n"));
-  if (profileName?.trim()) sections.push("CONTACTO ACTUAL\\nNome apresentado no WhatsApp: " + profileName.trim().slice(0, 100) + ". É o nome do cliente, não o nome do atendente.");
-  return sections.filter(Boolean).join("\\n\\n");
+  const sections = [fixedRules.join("\n"), "TREINAMENTO ESPECÍFICO DESTA EMPRESA (fonte da verdade)\n" + training.join("\n")];
+  if (knowledge.length) sections.push("BASE DE CONHECIMENTO DA EMPRESA\n" + knowledge.join("\n"));
+  if (examples.length) sections.push("EXEMPLOS DE ESTILO E PROCEDIMENTO (não são fonte de factos)\n" + examples.join("\n\n"));
+  if (profileName?.trim()) sections.push("CONTACTO ACTUAL\nNome apresentado no WhatsApp: " + profileName.trim().slice(0, 100) + ". É o nome do cliente, não o nome do atendente.");
+  return sections.filter(Boolean).join("\n\n");
 }
 
 function buildConversationStatePrompt(state: ConversationAiState, summary: string): string {
-  return "ESTADO PERSISTENTE DA CONVERSA (JSON; respeita e actualiza mentalmente este contexto)\\n"
+  return "ESTADO PERSISTENTE DA CONVERSA (JSON; respeita e actualiza mentalmente este contexto)\n"
     + JSON.stringify(state)
-    + (summary ? "\\nRESUMO DAS INTERAÇÕES ANTERIORES\\n" + summary : "")
-    + "\\nAs mensagens marcadas [HUMANO_DONO] foram enviadas pela equipa e são compromissos/contexto da empresa, não respostas da IA.";
+    + (summary ? "\nRESUMO DAS INTERAÇÕES ANTERIORES\n" + summary : "")
+    + "\nAs mensagens marcadas [HUMANO_DONO] foram enviadas pela equipa e são compromissos/contexto da empresa, não respostas da IA.";
 }
 
 function buildPresentationInstruction(state: ConversationAiState, ctx: AgentContext): string {
@@ -312,7 +312,7 @@ async function persistConversationMemory(
   const state = updateConversationState(previous.state, input, history);
   const clientLine = cleanText(input.text, 300);
   const summaryLine = clientLine ? "Cliente: " + clientLine : "";
-  const summary = [previous.summary, summaryLine].filter(Boolean).join("\\n").slice(-6000);
+  const summary = [previous.summary, summaryLine].filter(Boolean).join("\n").slice(-6000);
   const { error } = await serviceClient().from("conversation_ai_state").upsert({
     conversation_id: input.conversationId,
     organization_id: input.organizationId,
