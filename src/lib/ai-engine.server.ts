@@ -270,8 +270,8 @@ async function loadConversationHistory(input: GenerateInput): Promise<Conversati
   const currentMessageWasFound = Boolean(currentWaMessageId && (data ?? []).some((row) => row.wa_message_id === currentWaMessageId));
   const rows = (data ?? []).filter((row) => !currentWaMessageId || row.wa_message_id !== currentWaMessageId);
   const turns = rows.reverse().map((row) => {
-    const senderRole = row.sender_role === "ia" || row.sender_role === "humano_dono" || row.sender_role === "cliente"
-      ? row.sender_role : row.direction === "inbound" ? "cliente" : row.is_ai ? "ia" : "humano_dono";
+    const senderRole = (row.sender_role === "ia" || row.sender_role === "humano_dono" || row.sender_role === "cliente"
+      ? row.sender_role : row.direction === "inbound" ? "cliente" : row.is_ai ? "ia" : "humano_dono") as "cliente" | "ia" | "humano_dono";
     const body = cleanText(row.body, 2500);
     return {
       role: senderRole === "cliente" ? "user" as const : "assistant" as const,
