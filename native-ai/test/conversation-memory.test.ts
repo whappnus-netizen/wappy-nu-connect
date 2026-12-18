@@ -16,11 +16,11 @@ test("new conversation presents the configured agent once", () => {
   assert.match(instruction, /Maya da Loja Exemplo/);
 });
 
-test("ten consecutive exchanges retain presentation state and do not repeat questions", () => {
+test("ten exchanges do not reset presentation and repeated questions are stored once", () => {
   let state = { ...DEFAULT_CONVERSATION_STATE };
   const turns: ConversationTurn[] = [];
   for (let i = 0; i < 10; i += 1) {
-    turns.push({ role: "assistant", senderRole: "ia", content: i === 0 ? "Sou a Maya. Qual produto procura?" : "Perfeito. Posso ajudar com essa opção." });
+    turns.push({ role: "assistant", senderRole: "ia", content: i === 0 ? "Sou a Maya. Qual produto procura?" : "Perfeito, continuo com essa opção." });
     turns.push({ role: "user", senderRole: "cliente", content: "Quero saber mais." });
     state = updateConversationState(state, { text: "Quero saber mais." }, turns);
   }
@@ -29,7 +29,7 @@ test("ten consecutive exchanges retain presentation state and do not repeat ques
   assert.match(buildPresentationInstruction(state, agent), /NÃO te reapresentes/);
 });
 
-test("returning the next day keeps the presentation flag and resumes the existing topic", () => {
+test("returning the next day retains the topic and presentation flag", () => {
   const state = updateConversationState(
     { ...DEFAULT_CONVERSATION_STATE, ja_se_apresentou: true, interesse_principal: "serviço de entrega" },
     { text: "Voltei para avançar." },
@@ -40,7 +40,7 @@ test("returning the next day keeps the presentation flag and resumes the existin
   assert.match(buildPresentationInstruction(state, agent), /mesmo que tenham passado dias/);
 });
 
-test("owner messages are retained as human context and count as prior contact", () => {
+test("owner message and negotiated discount become durable sales context", () => {
   const state = updateConversationState(
     { ...DEFAULT_CONVERSATION_STATE },
     { text: "O desconto combinado continua válido?" },
@@ -52,25 +52,17 @@ test("owner messages are retained as human context and count as prior contact", 
 });
 
 test("price objection moves the funnel to objection handling", () => {
-  const state = updateConversationState(
-    { ...DEFAULT_CONVERSATION_STATE },
-    { text: "Está muito caro para mim." },
-    [],
-  );
+  const state = updateConversationState({ ...DEFAULT_CONVERSATION_STATE }, { text: "Está muito caro para mim." }, []);
   assert.equal(state.etapa_do_funil, "objecao");
   assert.equal(state.objecoes_levantadas.length, 1);
 });
 
 test("purchase intent moves the funnel to closing", () => {
-  const state = updateConversationState(
-    { ...DEFAULT_CONVERSATION_STATE },
-    { text: "Quero comprar, como pago?" },
-    [],
-  );
+  const state = updateConversationState({ ...DEFAULT_CONVERSATION_STATE }, { text: "Quero comprar, como pago?" }, []);
   assert.equal(state.etapa_do_funil, "fechamento");
 });
 
-test("new name and discovery need are stored without inventing product facts", () => {
+test("customer name and discovery need are retained", () => {
   const state = updateConversationState(
     { ...DEFAULT_CONVERSATION_STATE },
     { text: "Preciso de uma solução para organizar as entregas.", profileName: "Mateus" },
