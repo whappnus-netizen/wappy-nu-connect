@@ -125,7 +125,8 @@ as $
 declare
   role_label text;
 begin
-  if new.status not in ('sent','delivered','read') then
+  if new.conversation_id is null or new.organization_id is null or new.whatsapp_number_id is null
+     or new.status not in ('sent','delivered','read') then
     return new;
   end if;
 
