@@ -405,9 +405,37 @@ export async function processIncomingMessage(
   const admin = serviceClient();
   const number = await loadNumber(whatsappNumberId);
 
-  // 14. Nunca processar mensagens próprias (evita loops entre automações).
+  // Mensagens próprias nunca geram uma nova resposta automática, mas as mensagens
+  // humanas enviadas pelo WhatsApp devem entrar no histórico para preservar contexto.
   if (incoming.fromMe) {
-    return { ok: false, duplicate: false, reason: "own_message", aiReplied: false };
+    const { data, error } = await admin.rpc("ingest_provider_outbound_message", {
+      _whatsapp_number_id: number.id,
+      _to_wa_id: incoming.fromWaId,
+      _wa_message_id: incoming.waMessageId,
+      _message_type: incoming.messageType,
+      _body: incoming.body,
+      _sent_at: incoming.sentAt,
+    });
+    if (error) throw new Error("WHATSAPP_OWN_MESSAGE_PERSIST_FAILED: " + error.message);
+    const result = data && typeof data === "object" ? data as Record<string, unknown> : {};
+    const conversationId = typeof result["conversation_id"] === "string" ? result["conversation_id"] : null;
+    if (conversationId) {
+      const { data: existing } = await admin.from("conversation_ai_state").select("state,summary")
+        .eq("conversation_id", conversationId).eq("organization_id", number.organization_id)
+        .eq("whatsapp_number_id", number.id).maybeSingle();
+      const state = existing?.state && typeof existing.state === "object"
+        ? existing.state as Record<string, unknown> : {};
+      await admin.from("conversation_ai_state").upsert({
+        conversation_id: conversationId,
+        organization_id: number.organization_id,
+        whatsapp_number_id: number.id,
+        state: { ...state, ja_se_apresentou: true },
+        summary: typeof existing?.summary === "string" ? existing.summary : "",
+        last_message_at: incoming.sentAt ?? new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }, { onConflict: "conversation_id" });
+    }
+    return { ok: Boolean(result["ok"]), duplicate: Boolean(result["duplicate"]), reason: typeof result["reason"] === "string" ? result["reason"] : "own_message_persisted", conversationId: conversationId ?? undefined, aiReplied: false };
   }
 
   await persistMetaAttachment(number, incoming);
@@ -1214,7 +1242,7 @@ export async function sendOutgoingMessage(input: {
 
   const { data: conv, error: convErr } = await admin
     .from("conversations")
-    .select("id, contacts(phone_e164)")
+    .select("id, contact_id, contacts(phone_e164)")
     .eq("id", input.conversationId)
     .eq("organization_id", input.organizationId)
     .maybeSingle();
@@ -1335,6 +1363,32 @@ export async function sendOutgoingMessage(input: {
       .from("conversations")
       .update({ last_message_at: new Date().toISOString() })
       .eq("id", input.conversationId);
+
+    // Qualquer mensagem de saída da empresa significa que o contacto já recebeu
+    // uma primeira abordagem; preserva o estado sem sobrescrever os restantes campos.
+    try {
+      const contactId = (conv as unknown as { contact_id?: string | null }).contact_id ?? null;
+      const { data: memory } = await admin.from("conversation_ai_state")
+        .select("state,summary")
+        .eq("conversation_id", input.conversationId)
+        .eq("organization_id", input.organizationId)
+        .eq("whatsapp_number_id", input.whatsappNumberId)
+        .maybeSingle();
+      const currentState = memory?.state && typeof memory.state === "object"
+        ? memory.state as Record<string, unknown> : {};
+      await admin.from("conversation_ai_state").upsert({
+        conversation_id: input.conversationId,
+        organization_id: input.organizationId,
+        whatsapp_number_id: input.whatsappNumberId,
+        contact_id: contactId,
+        state: { ...currentState, ja_se_apresentou: true },
+        summary: typeof memory?.summary === "string" ? memory.summary : "",
+        last_message_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }, { onConflict: "conversation_id" });
+    } catch (memoryError) {
+      console.error("[WHAPPNUS_CONVERSATION_MEMORY_MARK_FAILED]", (memoryError as Error).message);
+    }
 
     if (input.reaction && provider.sendReaction) {
       try {
