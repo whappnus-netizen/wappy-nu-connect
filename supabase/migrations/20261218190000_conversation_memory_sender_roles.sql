@@ -237,7 +237,7 @@ begin
   end if;
 
   phone := '+' || regexp_replace(coalesce(_to_wa_id, ''), '[^0-9]', '', 'g');
-  if phone !~ '^\\+[1-9][0-9]{6,15}$' then
+  if phone !~ '^\+[1-9][0-9]{6,15}$' then
     return json_build_object('ok', false, 'reason', 'invalid_phone');
   end if;
 
