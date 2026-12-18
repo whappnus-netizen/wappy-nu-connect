@@ -121,7 +121,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = public
-as $
+as $$
 declare
   role_label text;
 begin
@@ -175,7 +175,7 @@ begin
 
   return new;
 end;
-$;
+$$;
 
 drop trigger if exists trg_sync_whappnus_conversation_memory on public.messages;
 create trigger trg_sync_whappnus_conversation_memory
