@@ -758,20 +758,36 @@ async function consumeAiMessages(input: GenerateInput): Promise<void> {
 export async function generateViaWhappNusAI(input: GenerateInput): Promise<GenerateResult> {
   assertOrchestratorContextAllowed();
   const started = Date.now();
-  const [ctx, history] = await Promise.all([
+  const [ctx, history, memory] = await Promise.all([
     loadTenantContext(input),
     loadConversationHistory(input),
+    loadConversationMemory(input),
   ]);
   const attachment = mediaUnderstandingEnabled(ctx.agent, input.messageType)
     ? await loadIncomingAttachment(input) : null;
   const effectiveText = resolveIncomingText(input, attachment);
   await consumeAiMessages(input);
+  const persistedMemory = await persistConversationMemory(
+    { ...input, text: effectiveText },
+    memory,
+    history,
+  );
   const bookingRuntime = await loadBookingRuntime(input, ctx.agent);
+  // Layer order: fixed sales rules + tenant training, persisted state, conditional
+  // first-contact identity, then chronological message history in the chat payload.
   const systemPrompt = [
-    buildTenantSystemPrompt(ctx, input.profileName, effectiveText, history),
+    buildTenantSystemPrompt(ctx, input.profileName, effectiveText),
+    buildConversationStatePrompt(persistedMemory.state, persistedMemory.summary),
+    buildPresentationInstruction(persistedMemory.state, ctx),
     buildBookingInstructions(bookingRuntime),
   ].join("\n\n");
-  const recent = history.slice(-MAX_HISTORY_MESSAGES);
+  let historyChars = 0;
+  const recent = history.slice(-MAX_HISTORY_MESSAGES).reverse().filter((turn) => {
+    const length = turn.content.length;
+    if (historyChars + length > MAX_HISTORY_CHARS) return false;
+    historyChars += length;
+    return true;
+  }).reverse();
   const configuredModelRaw = cleanText(ctx.agent?.["model"] ?? ctx.agent?.["preferred_model"], 120);
   const configuredModel = configuredModelRaw ? normalizeConfiguredModel(configuredModelRaw) : "";
   const preferredProvider = configuredModel ? providerForModel(configuredModel) : null;
