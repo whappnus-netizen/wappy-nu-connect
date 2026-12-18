@@ -67,6 +67,123 @@ create table if not exists public.conversation_ai_state (
 create index if not exists conversation_ai_state_tenant_idx
   on public.conversation_ai_state(organization_id, whatsapp_number_id, contact_id);
 
+
+-- Seed existing conversations so legacy outbound messages count as prior contact.
+insert into public.conversation_ai_state (
+  conversation_id, organization_id, whatsapp_number_id, contact_id, state, summary, last_message_at
+)
+select
+  c.id, c.organization_id, c.whatsapp_number_id, c.contact_id,
+  jsonb_set(
+    jsonb_build_object(
+      'ja_se_apresentou', false,
+      'nome_cliente', null,
+      'interesse_principal', null,
+      'necessidades_e_dores', '[]'::jsonb,
+      'objecoes_levantadas', '[]'::jsonb,
+      'informacoes_ja_fornecidas', '[]'::jsonb,
+      'perguntas_ja_feitas_pela_ia', '[]'::jsonb,
+      'etapa_do_funil', 'saudacao',
+      'ultima_acao_do_cliente', null
+    ),
+    '{ja_se_apresentou}',
+    to_jsonb(exists (
+      select 1 from public.messages outbound
+      where outbound.conversation_id = c.id
+        and outbound.organization_id = c.organization_id
+        and outbound.direction = 'outbound'
+    )),
+    true
+  ),
+  coalesce((
+    select string_agg(
+      case when recent.direction = 'inbound' then 'Cliente: ' else 'Empresa: ' end || left(coalesce(recent.body,''), 240),
+      E'\\n' order by recent.created_at asc, recent.id asc
+    )
+    from (
+      select m.direction, m.body, m.created_at, m.id
+      from public.messages m
+      where m.conversation_id = c.id and m.organization_id = c.organization_id
+      order by m.created_at desc, m.id desc
+      limit 50
+    ) recent
+  ), ''),
+  c.last_message_at
+from public.conversations c
+where exists (
+  select 1 from public.messages m
+  where m.conversation_id = c.id and m.organization_id = c.organization_id
+)
+on conflict (conversation_id) do nothing;
+
+create or replace function public.sync_whappnus_conversation_memory_from_message()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $
+declare
+  role_label text;
+begin
+  if new.status not in ('sent','delivered','read') then
+    return new;
+  end if;
+
+  role_label := case new.sender_role
+    when 'cliente' then 'Cliente: '
+    when 'humano_dono' then 'Equipa humana: '
+    else 'Atendente IA: '
+  end;
+
+  insert into public.conversation_ai_state (
+    conversation_id, organization_id, whatsapp_number_id, contact_id,
+    state, summary, last_message_at, updated_at
+  )
+  values (
+    new.conversation_id, new.organization_id, new.whatsapp_number_id, new.contact_id,
+    jsonb_build_object(
+      'ja_se_apresentou', new.sender_role <> 'cliente',
+      'nome_cliente', null,
+      'interesse_principal', null,
+      'necessidades_e_dores', '[]'::jsonb,
+      'objecoes_levantadas', '[]'::jsonb,
+      'informacoes_ja_fornecidas', '[]'::jsonb,
+      'perguntas_ja_feitas_pela_ia', '[]'::jsonb,
+      'etapa_do_funil', 'saudacao',
+      'ultima_acao_do_cliente', null
+    ),
+    left(role_label || left(coalesce(new.body,''), 300), 6000),
+    coalesce(new.sent_at, new.created_at, now()),
+    now()
+  )
+  on conflict (conversation_id) do update
+  set state = case
+        when new.sender_role <> 'cliente'
+          then jsonb_set(public.conversation_ai_state.state, '{ja_se_apresentou}', 'true'::jsonb, true)
+        else public.conversation_ai_state.state
+      end,
+      summary = right(
+        concat_ws(E'\\n', nullif(public.conversation_ai_state.summary,''), role_label || left(coalesce(new.body,''),300)),
+        6000
+      ),
+      last_message_at = greatest(
+        coalesce(public.conversation_ai_state.last_message_at, to_timestamp(0)),
+        coalesce(new.sent_at, new.created_at, now())
+      ),
+      updated_at = now();
+
+  return new;
+end;
+$;
+
+drop trigger if exists trg_sync_whappnus_conversation_memory on public.messages;
+create trigger trg_sync_whappnus_conversation_memory
+after insert or update of status on public.messages
+for each row execute function public.sync_whappnus_conversation_memory_from_message();
+
+revoke all on function public.sync_whappnus_conversation_memory_from_message() from public, anon, authenticated;
+grant execute on function public.sync_whappnus_conversation_memory_from_message() to service_role;
+
 alter table public.conversation_ai_state enable row level security;
 revoke all on public.conversation_ai_state from public, anon, authenticated;
 grant select, insert, update, delete on public.conversation_ai_state to service_role;
