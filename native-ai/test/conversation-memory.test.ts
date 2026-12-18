@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import {
   DEFAULT_CONVERSATION_STATE,
   buildPresentationInstruction,
@@ -71,4 +72,16 @@ test("customer name and discovery need are retained", () => {
   assert.equal(state.nome_cliente, "Mateus");
   assert.equal(state.etapa_do_funil, "descoberta");
   assert.match(state.necessidades_e_dores[0] ?? "", /organizar as entregas/);
+});
+
+test("out-of-training requests must be handed to a human instead of inventing facts", async () => {
+  const source = await readFile(new URL("../../src/lib/ai-engine.server.ts", import.meta.url), "utf8");
+  assert.match(source, /Nunca inventes preços, prazos, produtos, stock, políticas/);
+  assert.match(source, /Se faltar informação[\s\S]{0,140}WHAPPNUS_HANDOFF/);
+  assert.match(source, /const handoffMarker = "\\[\\[WHAPPNUS_HANDOFF\\]\\]"/);
+});
+
+test("human-authored outbound WhatsApp messages are labelled in model history", async () => {
+  const source = await readFile(new URL("../../src/lib/ai-engine.server.ts", import.meta.url), "utf8");
+  assert.match(source, /senderRole === "humano_dono" \? "\[HUMANO_DONO\]: "/);
 });
