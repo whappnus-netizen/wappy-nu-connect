@@ -96,10 +96,10 @@ select
     true
   ),
   coalesce((
-    select string_agg(
+    select right(string_agg(
       case when recent.direction = 'inbound' then 'Cliente: ' else 'Empresa: ' end || left(coalesce(recent.body,''), 240),
       E'\\n' order by recent.created_at asc, recent.id asc
-    )
+    ), 6000)
     from (
       select m.direction, m.body, m.created_at, m.id
       from public.messages m
@@ -257,7 +257,6 @@ begin
   where organization_id = num.organization_id
     and whatsapp_number_id = num.id
     and contact_id = contact_row.id
-    and status <> 'closed'
   order by last_message_at desc nulls last
   limit 1;
 
