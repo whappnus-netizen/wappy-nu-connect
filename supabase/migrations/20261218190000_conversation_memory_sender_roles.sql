@@ -136,7 +136,7 @@ begin
     else 'Atendente IA: '
   end;
 
-  insert into public.conversation_ai_state (
+  insert into public.conversation_ai_state as current_memory (
     conversation_id, organization_id, whatsapp_number_id, contact_id,
     state, summary, last_message_at, updated_at
   )
@@ -160,15 +160,15 @@ begin
   on conflict (conversation_id) do update
   set state = case
         when new.sender_role <> 'cliente'
-          then jsonb_set(public.conversation_ai_state.state, '{ja_se_apresentou}', 'true'::jsonb, true)
-        else public.conversation_ai_state.state
+          then jsonb_set(current_memory.state, '{ja_se_apresentou}', 'true'::jsonb, true)
+        else current_memory.state
       end,
       summary = right(
-        concat_ws(E'\\n', nullif(public.conversation_ai_state.summary,''), role_label || left(coalesce(new.body,''),300)),
+        concat_ws(E'\\n', nullif(current_memory.summary,''), role_label || left(coalesce(new.body,''),300)),
         6000
       ),
       last_message_at = greatest(
-        coalesce(public.conversation_ai_state.last_message_at, to_timestamp(0)),
+        coalesce(current_memory.last_message_at, to_timestamp(0)),
         coalesce(new.sent_at, new.created_at, now())
       ),
       updated_at = now();
