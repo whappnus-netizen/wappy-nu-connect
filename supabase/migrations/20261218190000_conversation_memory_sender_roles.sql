@@ -98,7 +98,7 @@ select
   coalesce((
     select right(string_agg(
       case when recent.direction = 'inbound' then 'Cliente: ' else 'Empresa: ' end || left(coalesce(recent.body,''), 240),
-      E'\\n' order by recent.created_at asc, recent.id asc
+      E'\n' order by recent.created_at asc, recent.id asc
     ), 6000)
     from (
       select m.direction, m.body, m.created_at, m.id
@@ -164,7 +164,7 @@ begin
         else current_memory.state
       end,
       summary = right(
-        concat_ws(E'\\n', nullif(current_memory.summary,''), role_label || left(coalesce(new.body,''),300)),
+        concat_ws(E'\n', nullif(current_memory.summary,''), role_label || left(coalesce(new.body,''),300)),
         6000
       ),
       last_message_at = greatest(
