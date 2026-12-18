@@ -60,7 +60,7 @@ export function updateConversationState(
     if (/(est[aá] caro|muito caro|n[aã]o tenho dinheiro|fora do meu or[cç]amento|mais barato)/i.test(clientText)) {
       state.objecoes_levantadas = pushUnique(state.objecoes_levantadas, "Preço/orçamento: " + clientText);
       state.etapa_do_funil = "objecao";
-    } else if (/(quero comprar|vou ficar|pode reservar|como pago|dados de pagamento|quero|tenho interesse|pode avançar|vamos avançar)/i.test(clientText)) {
+    } else if (/(quero comprar|quero fechar|quero adquirir|vou ficar|pode reservar|como pago|dados de pagamento|tenho interesse|pode avançar|vamos avançar|gostava de comprar)/i.test(clientText)) {
       state.etapa_do_funil = "fechamento";
     } else if (/(pre[cç]o|quanto custa|valor|disponibilidade|tem em stock|forma de pagamento|onde fica|localiza[cç][aã]o)/i.test(clientText)) {
       state.etapa_do_funil = "proposta";
